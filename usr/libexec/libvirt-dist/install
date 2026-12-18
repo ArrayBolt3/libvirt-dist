@@ -13,11 +13,6 @@ shopt -s inherit_errexit
 shopt -s shift_verbose
 export LC_ALL=C
 
-## System-level setup only (runs as root). The libvirt domains and the shared
-## folder are set up per user in the user's own qemu:///session by
-## libvirt-dist-user-setup.service, so the VMs, images and $HOME/shared belong
-## to the desktop user, not root.
-
 ## {{ Taken from qemu-system-common.postinst.
 # Add the kvm group unless it's already there
 if ! getent group kvm >/dev/null; then
@@ -36,26 +31,8 @@ fi
 adduser user kvm >/dev/null || true
 adduser user libvirt >/dev/null || true
 
-## Shared folder: ISOLATED per-vm, per-account dirs /mnt/shared/<vm>/<account>, so
-## there is no shared group and nothing cross-account or cross-vm to reach -- a
-## guest sees ONLY its own vm subtree, and inside it each account owns its own 0700
-## dir. This root step only creates /mnt/shared itself; the per-vm dirs and the
-## source.dir attach happen per user in user-setup (qemu:///session), which also
-## OWNS the tree so qemu-as-"user" can write the 9p mapped xattrs and virtiofs
-## passthrough presents the session user. Hand the root to "user" for that reason.
-## No root ownership / setgid / kvmsf group: isolation is by owner (0700), not by a
-## shared group, which removes the host-vs-guest kvmsf gid-alignment problem that
-## made virtiofs multi-account unreachable.
-## SUID/exec of these host dirs: handled by security-misc remount-secure (mounts
-## /mnt nosuid,nodev at level >= 1 plus noexec at the default level 3), not a
-## bespoke unit here. /mnt/shared is a plain subdir of /mnt, so it inherits those
-## flags; no per-dir remount needed.
+## TODO: Maybe it makes more sense to put the shared folders under /home/user
+## since they are going to be user-specific?
 shared_dir="${LIBVIRT_DIST_SHARED_DIR:-/mnt/shared}"
 install -d -m 0700 -- "${shared_dir}"
-## "user" may not exist yet at package-install time (chroot build); the install
-## service re-runs every boot and hands ownership over once the account exists --
-## the same first-boot ordering user-setup already tolerates. Until then /mnt/shared
-## stays root-owned 0700 and user-setup simply retries next boot.
-if getent passwd user >/dev/null; then
-   chown user:user -- "${shared_dir}"
-fi
+chown user:user -- "${shared_dir}"
